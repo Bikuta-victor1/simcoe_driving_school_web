@@ -1,70 +1,86 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
+// 1) Auth context gives components a single source of truth for user + token.
 const AuthContext = createContext();
-
 export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return context;
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used within an AuthProvider');
+  return ctx;
 };
 
-export const AuthProvider = ({ children }) => {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
+export const AuthProvider = ({ children }) => {
+  // 2) Local state for auth
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [user, setUser]               = useState(null);
+  const [token, setToken]             = useState(null);
+  const [loading, setLoading]         = useState(true);
+
+  // 3) On first load, hydrate auth state from localStorage (so refresh persists login)
   useEffect(() => {
-    const token = localStorage.getItem('auth_token');
-    const userData = localStorage.getItem('user_data');
-    
-    if (token && userData) {
+    const savedToken = localStorage.getItem('auth_token');
+    const savedUser  = localStorage.getItem('user_data');
+    if (savedToken && savedUser) {
+      setToken(savedToken);
+      setUser(JSON.parse(savedUser));
       setIsAuthenticated(true);
-      setUser(JSON.parse(userData));
     }
     setLoading(false);
   }, []);
 
-  const login = async (email, password) => {
-    // Simulate API call
-    if (email === 'admin@northsimcoe.com' && password === 'admin123') {
-      const userData = {
-        id: 1,
-        email: email,
-        name: 'Administrator',
-        role: 'admin'
-      };
-      
-      localStorage.setItem('auth_token', 'mock_token_123');
-      localStorage.setItem('user_data', JSON.stringify(userData));
-      
-      setIsAuthenticated(true);
-      setUser(userData);
-      return { success: true };
-    }
-    
-    return { success: false, error: 'Invalid credentials' };
+  // 4) Helper: store everything in both React state + localStorage
+  const persistAuth = (token, user) => {
+    localStorage.setItem('auth_token', token);
+    localStorage.setItem('user_data', JSON.stringify(user));
+    setToken(token);
+    setUser(user);
+    setIsAuthenticated(true);
   };
 
+  // 5) Login calls our API. If success → store token/user, else bubble up error.
+  const login = async (email, password) => {
+    try {
+      const res = await fetch(`${API_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+
+      if (!res.ok) {
+        // Try to read API error; fallback to generic message
+        const err = await res.json().catch(() => ({}));
+        return { success: false, error: err.error || 'Login failed' };
+      }
+
+      const data = await res.json();
+      // data: { token, user: { id, name, email, role } }
+      persistAuth(data.token, data.user);
+      return { success: true };
+    } catch (e) {
+      console.error(e);
+      return { success: false, error: 'Network error' };
+    }
+  };
+
+  // 6) Logout clears everything.
   const logout = () => {
     localStorage.removeItem('auth_token');
     localStorage.removeItem('user_data');
     setIsAuthenticated(false);
     setUser(null);
+    setToken(null);
   };
 
-  const value = {
-    isAuthenticated,
-    user,
-    login,
-    logout,
-    loading
+  // 7) For future fetches that need auth header:
+  const authFetch = async (path, options = {}) => {
+    const headers = { ...(options.headers || {}) };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_URL}${path}`, { ...options, headers });
+    return res;
   };
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  );
+  const value = { isAuthenticated, user, token, login, logout, authFetch, loading };
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
