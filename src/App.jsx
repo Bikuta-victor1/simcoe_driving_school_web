@@ -4,6 +4,7 @@
     import { Helmet } from 'react-helmet';
     import { Toaster } from '@/components/ui/toaster';
     import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { StudentProvider } from '@/contexts/StudentContext';
     import Login from '@/pages/Login';
     import Dashboard from '@/pages/Dashboard';
     import Students from '@/pages/Students';
@@ -43,7 +44,9 @@
                   path="/" 
                   element={
                     <ProtectedRoute>
-                      <Layout />
+                      <StudentProvider>
+                        <Layout />
+                      </StudentProvider>
                     </ProtectedRoute>
                   }
                 >

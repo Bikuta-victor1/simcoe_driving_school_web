@@ -53,8 +53,13 @@ export const AuthProvider = ({ children }) => {
         return { success: false, error: err.error || 'Login failed' };
       }
 
-      const data = await res.json();
-      // data: { token, user: { id, name, email, role } }
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        // Give the UI a clear message (shows in your existing toast)
+        return { success: false, error: data.error || 'Login failed' };
+      }
+
       persistAuth(data.token, data.user);
       return { success: true };
     } catch (e) {
@@ -62,6 +67,15 @@ export const AuthProvider = ({ children }) => {
       return { success: false, error: 'Network error' };
     }
   };
+
+  // ✅ Attach token automatically for authed calls
+  const authFetch = async (path, options = {}) => {
+    const headers = { ...(options.headers || {}) };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_URL}${path}`, { ...options, headers });
+    return res;
+  };
+
 
   // 6) Logout clears everything.
   const logout = () => {
@@ -73,12 +87,6 @@ export const AuthProvider = ({ children }) => {
   };
 
   // 7) For future fetches that need auth header:
-  const authFetch = async (path, options = {}) => {
-    const headers = { ...(options.headers || {}) };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(`${API_URL}${path}`, { ...options, headers });
-    return res;
-  };
 
   const value = { isAuthenticated, user, token, login, logout, authFetch, loading };
 
